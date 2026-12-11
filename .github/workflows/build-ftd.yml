@@ -1,96 +1,50 @@
-name: Build FTD YGOPro
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions: {}
-
+name: Build FTD ygopro
 on:
   push:
-    branches: [ "ftd" ]
-  pull_request:
-    branches: [ "ftd" ]
-
+    branches: [ftd]
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ftd-sync-build
+  cancel-in-progress: false
 jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.sync.outputs.revision }}
+      build: ${{ steps.sync.outputs.build }}
+      core: ${{ steps.sync.outputs.core }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ftd
+          fetch-depth: 0
+      - id: sync
+        shell: bash
+        run: bash .github/sync-ftd.sh
   prepare:
+    needs: sync
+    if: needs.sync.outputs.build == 'true'
     runs-on: ubuntu-latest
 
     steps:
-    - name: Parse pull request description for dependency overrides
-      id: parse-pr-override
-      env:
-        PR_BODY: ${{ github.event.pull_request.body }}
-      shell: python
-      run: |
-        # You can override dependencies by specifying a pull request number in the pull request description.
-        # This is useful when you want to test changes which require modifications in the submodules or dependencies.
-        # Expected description format:
-        # > name: NNN
-        # (leading >, dependency name, followed by a PR number)
-        # Example:
-        # > ocgcore: 123
-        # Supported dependencies:
-        # ocgcore, irrlicht
-        import re, os
-        body = os.environ.get('PR_BODY', '')
-        # Default: empty means no override
-        ocgcore_ref = ''
-        irrlicht_ref = ''
-        m = re.search(r'(?m)^\s*>\s*ocgcore\s*:\s*(\d+)\s*$', body)
-        if m:
-            ocgcore_ref = f'refs/pull/{m.group(1)}/head'
-        m = re.search(r'(?m)^\s*>\s*irrlicht\s*:\s*(\d+)\s*$', body)
-        if m:
-            irrlicht_ref = f'refs/pull/{m.group(1)}/head'
-        # Output the parsed refs for downstream jobs
-        with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
-            f.write(f'ocgcore-ref={ocgcore_ref}\n')
-            f.write(f'irrlicht-ref={irrlicht_ref}\n')
-
-    - name: Fetch ocgcore
+    - name: Fetch the pinned FTD core
       uses: actions/checkout@v6
       with:
-        repository: Fluorohydride/ygopro-core
+        repository: Abosulte/ygopro-core
         path: ocgcore
-        ref: ${{ steps.parse-pr-override.outputs.ocgcore-ref }}
-
-    - name: Apply FTD patch to ocgcore
-      shell: python
-      run: |
-        import sys
-        def rep(path, old, new):
-            with open(path, 'r', encoding='utf-8', newline='') as f:
-                s = f.read()
-            if s.count(old) != 1:
-                print('ERROR: pattern count=%d in %s' % (s.count(old), path))
-                print(repr(old))
-                sys.exit(1)
-            s = s.replace(old, new, 1)
-            with open(path, 'w', encoding='utf-8', newline='') as f:
-                f.write(s)
-            print('patched:', path)
-
-        rep('ocgcore/common.h',
-            '#define DUEL_REVEAL_DECK_SEQ\t0x100',
-            '#define DUEL_REVEAL_DECK_SEQ\t0x100\n#define DUEL_FIRST_TURN_DRAW\t0x200')
-
-        rep('ocgcore/field.cpp',
-            '\tif ((core.duel_rule >= 3) && (infos.turn_id == 1) && (infos.turn_player == playerid)) {',
-            '\tif (!(core.duel_options & DUEL_FIRST_TURN_DRAW) && (core.duel_rule >= 3) && (infos.turn_id == 1) && (infos.turn_player == playerid)) {')
-
-        rep('ocgcore/processor.cpp',
-            '\t\tif((core.duel_rule <= 2) || (infos.turn_id > 1)) {',
-            '\t\tif((core.duel_options & DUEL_FIRST_TURN_DRAW) || (core.duel_rule <= 2) || (infos.turn_id > 1)) {')
-
-        print('FTD patch applied OK')
+        ref: ${{ needs.sync.outputs.core }}
 
     - name: Fetch Irrlicht
       uses: actions/checkout@v6
       with:
         repository: mercury233/irrlicht
         path: irrlicht
-        ref: ${{ steps.parse-pr-override.outputs.irrlicht-ref }}
 
     - name: Download lua
       id: lua
@@ -132,6 +86,8 @@ jobs:
           ocgcore/
 
   prepare-static-dependencies:
+    needs: sync
+    if: needs.sync.outputs.build == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -293,7 +249,7 @@ jobs:
           !miniaudio/external/opus/dnn/
 
   build-windows:
-    needs: [prepare, prepare-static-dependencies]
+    needs: [sync, prepare, prepare-static-dependencies]
     strategy:
       fail-fast: false
       matrix:
@@ -344,6 +300,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v6
       with:
+        ref: ${{ needs.sync.outputs.revision }}
         submodules: false
       # Git submodules are ignored in this CI script. The `prepare` job downloads them.
       # For local development, use `git clone --recursive` when cloning the repository,
@@ -484,7 +441,7 @@ jobs:
           bin/release/arm64/YGOPro.exe
 
   build-linux:
-    needs: [prepare, prepare-static-dependencies]
+    needs: [sync, prepare, prepare-static-dependencies]
     strategy:
       fail-fast: false
       matrix:
@@ -515,6 +472,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v6
       with:
+        ref: ${{ needs.sync.outputs.revision }}
         submodules: false
 
     - name: Download prepare sources
@@ -646,7 +604,7 @@ jobs:
           bin/release/YGOPro
 
   build-macos:
-    needs: [prepare, prepare-static-dependencies]
+    needs: [sync, prepare, prepare-static-dependencies]
     strategy:
       fail-fast: false
       matrix:
@@ -674,6 +632,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@v6
       with:
+        ref: ${{ needs.sync.outputs.revision }}
         submodules: false
 
     - name: Download prepare sources
