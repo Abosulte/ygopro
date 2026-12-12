@@ -70,6 +70,10 @@ jobs:
         cp "$mix/lflist.conf" replay-resources/expansions/
         cp -r "$mix/script" replay-resources/expansions/
         cp ftd-server/upstream.lock replay-resources/
+        if [[ -f ftd-server/expansions/script/special.lua ]]; then
+          cp ftd-server/expansions/script/special.lua replay-resources/expansions/script/
+          cp ftd-server/patches/client-replay.patch client-replay.patch
+        fi
 
     - name: Upload matching replay resources
       uses: actions/upload-artifact@v6
@@ -122,6 +126,7 @@ jobs:
           !irrlicht/source/Irrlicht/libpng/
           !irrlicht/source/Irrlicht/zlib/
           ocgcore/
+          client-replay.patch
 
   prepare-static-dependencies:
     needs: sync
@@ -350,6 +355,13 @@ jobs:
       with:
         name: dependencies-sources
         path: .
+
+    - name: Apply the server-matched replay changes
+      shell: bash
+      run: |
+        if [[ -f client-replay.patch ]]; then
+          git apply --ignore-space-change client-replay.patch
+        fi
 
     - name: Download static dependencies sources
       uses: actions/download-artifact@v7
