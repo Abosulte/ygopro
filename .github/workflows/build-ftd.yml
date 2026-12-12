@@ -49,37 +49,28 @@ jobs:
         path: ftd-server
         persist-credentials: false
 
-    - name: Verify the core and assemble matching replay resources
+    - name: Verify the core against the server version
       run: |
-        python3 ftd-server/native/upstream.py --fetch "$RUNNER_TEMP/ftd-sources"
-        source="$RUNNER_TEMP/ftd-sources/ygopro"
-        python3 - "$source/ocgcore" ocgcore <<'PY'
+        PYTHONPATH="$PWD/ftd-server/native" python3 - "$RUNNER_TEMP/server-core" ocgcore <<'PY'
         from pathlib import Path
         import sys
+        from upstream import ROOT, LOCK, checkout, git, read_lock
+        source = Path(sys.argv[1])
+        checkout(source, "CORE", read_lock(LOCK)["CORE"])
+        git(source, "apply", str(ROOT / "patches/core.patch"))
         def source_files(directory):
             return {p.name: p.read_bytes() for p in Path(directory).iterdir()
                     if p.suffix in (".cpp", ".h")}
-        if source_files(sys.argv[1]) != source_files(sys.argv[2]):
+        if source_files(source) != source_files(sys.argv[2]):
             raise SystemExit("FTD client core differs from the server. Sync Abosulte/ygopro-core first.")
         PY
-        mkdir -p replay-resources/expansions
-        cp "$source/cards.cdb" "$source/lflist.conf" replay-resources/
-        cp -r "$source/script" replay-resources/
-        rm -rf replay-resources/script/.git
-        mix="$RUNNER_TEMP/ftd-sources/ttt/TTT-MIX"
-        cp "$mix/lflist.conf" replay-resources/expansions/
-        cp -r "$mix/script" replay-resources/expansions/
-        cp ftd-server/upstream.lock replay-resources/
-        if [[ -f ftd-server/expansions/script/special.lua ]]; then
-          cp ftd-server/expansions/script/special.lua replay-resources/expansions/script/
-          cp ftd-server/patches/client-replay.patch client-replay.patch
-        fi
+        cp ftd-server/patches/client-replay.patch client-replay.patch
 
-    - name: Upload matching replay resources
+    - name: Upload matching Extra Monster Zone script
       uses: actions/upload-artifact@v6
       with:
-        name: ygopro-ftd-replay-resources
-        path: replay-resources/
+        name: ftd-replay-rule
+        path: ftd-server/expansions/script/special.lua
         if-no-files-found: error
 
     - name: Fetch Irrlicht
