@@ -19,6 +19,7 @@ jobs:
       revision: ${{ steps.sync.outputs.revision }}
       build: ${{ steps.sync.outputs.build }}
       core: ${{ steps.sync.outputs.core }}
+      server: ${{ steps.sync.outputs.server }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,6 +40,43 @@ jobs:
         repository: Abosulte/ygopro-core
         path: ocgcore
         ref: ${{ needs.sync.outputs.core }}
+
+    - name: Fetch the pinned server project
+      uses: actions/checkout@v6
+      with:
+        repository: Abosulte/ygopro-ftd
+        ref: ${{ needs.sync.outputs.server }}
+        path: ftd-server
+        persist-credentials: false
+
+    - name: Verify the core and assemble matching replay resources
+      run: |
+        python3 ftd-server/native/upstream.py --fetch "$RUNNER_TEMP/ftd-sources"
+        source="$RUNNER_TEMP/ftd-sources/ygopro"
+        python3 - "$source/ocgcore" ocgcore <<'PY'
+        from pathlib import Path
+        import sys
+        def source_files(directory):
+            return {p.name: p.read_bytes() for p in Path(directory).iterdir()
+                    if p.suffix in (".cpp", ".h")}
+        if source_files(sys.argv[1]) != source_files(sys.argv[2]):
+            raise SystemExit("FTD client core differs from the server. Sync Abosulte/ygopro-core first.")
+        PY
+        mkdir -p replay-resources/expansions
+        cp "$source/cards.cdb" "$source/lflist.conf" replay-resources/
+        cp -r "$source/script" replay-resources/
+        rm -rf replay-resources/script/.git
+        mix="$RUNNER_TEMP/ftd-sources/ttt/TTT-MIX"
+        cp "$mix/lflist.conf" replay-resources/expansions/
+        cp -r "$mix/script" replay-resources/expansions/
+        cp ftd-server/upstream.lock replay-resources/
+
+    - name: Upload matching replay resources
+      uses: actions/upload-artifact@v6
+      with:
+        name: ygopro-ftd-replay-resources
+        path: replay-resources/
+        if-no-files-found: error
 
     - name: Fetch Irrlicht
       uses: actions/checkout@v6
