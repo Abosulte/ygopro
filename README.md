@@ -1,4 +1,7 @@
 ## YGOPro
+
+[![上游检查](https://github.com/Abosulte/ygopro/actions/workflows/sync-ftd.yml/badge.svg?branch=ftd)](https://github.com/Abosulte/ygopro/actions/workflows/sync-ftd.yml) · [FTD 下载](https://github.com/Abosulte/ygopro/releases) · [同步说明](FTD.md) · [已同步的上游提交](.ftd-upstream) · [分支差异](https://github.com/Abosulte/ygopro/compare/master...ftd)
+
 A script engine for "yu-gi-oh!" and sample gui
 
 [中文说明](https://github.com/Fluorohydride/ygopro/wiki/%E4%B8%AD%E6%96%87%E8%AF%B4%E6%98%8E)

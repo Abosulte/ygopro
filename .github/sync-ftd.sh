@@ -5,33 +5,41 @@ git fetch --no-tags https://github.com/Fluorohydride/ygopro.git refs/heads/maste
 after=$(git rev-parse FETCH_HEAD)
 if [[ $before != "$after" ]]; then
     git merge-base --is-ancestor "$before" "$after"
-    # Apply only upstream source changes. Keep the fork's FTD workflow.
-    git diff --binary --full-index --no-renames "$before" "$after" -- . ':!.github/workflows' ':!ocgcore' ':!script' > "$RUNNER_TEMP/upstream.patch"
+    # Keep the fork's automation and submodule pins.
+    git diff --binary --full-index --no-renames "$before" "$after" -- . ':!.github' ':!.gitmodules' ':!ocgcore' ':!script' > "$RUNNER_TEMP/upstream.patch"
+    # Record the real parent, then stage only the allowed upstream changes.
+    git merge --no-ff --no-commit -s ours "$after"
     if [[ -s "$RUNNER_TEMP/upstream.patch" ]]; then
         git apply --index --3way "$RUNNER_TEMP/upstream.patch"
     fi
     printf '%s\n' "$after" > .ftd-upstream
     git add .ftd-upstream
 fi
-core=$(git ls-remote --exit-code https://github.com/Abosulte/ygopro-core.git refs/heads/ftd | cut -f1)
-git update-index --add --cacheinfo "160000,$core,ocgcore"
-git fetch --no-tags --depth=1 https://github.com/Abosulte/ygopro-ftd.git refs/heads/main
-server=$(git rev-parse FETCH_HEAD)
-lock=$(git show "$server:upstream.lock")
-scripts=$(sed -n 's/^SCRIPT=//p' <<< "$lock")
-git update-index --add --cacheinfo "160000,$scripts,script"
-printf '%s\n' "$server" > .ftd-server
-git add .ftd-server
-echo "server=$server" >> "$GITHUB_OUTPUT"
-echo "core=$core" >> "$GITHUB_OUTPUT"
-build=true
-if ! git diff --cached --quiet; then
-    git config user.name 'github-actions[bot]'
-    git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-    git commit -m "Sync FTD sources with upstream $after"
-    git push origin HEAD:ftd
-elif [[ $GITHUB_EVENT_NAME == schedule ]]; then
-    build=false
+
+# The client builds the core sources with its premake5.lua. A release or CI
+# change in the core repository alone must not move the submodule.
+old_core=$(git rev-parse HEAD:ocgcore)
+git fetch --no-tags --depth=1 https://github.com/Abosulte/ygopro-core.git refs/heads/ftd "$old_core"
+core=$(git rev-parse FETCH_HEAD)
+core_changes=$(git diff --name-only "$old_core" "$core" -- '*.cpp' '*.h' premake5.lua)
+if [[ -n $core_changes ]]; then
+    git update-index --cacheinfo "160000,$core,ocgcore"
 fi
-echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-echo "build=$build" >> "$GITHUB_OUTPUT"
+
+# Pin a new server commit only for client inputs, ignoring unrelated deploys.
+old_server=$(cat .ftd-server)
+[[ $old_server =~ ^[0-9a-f]{40}$ ]]
+git fetch --no-tags --depth=1 https://github.com/Abosulte/ygopro-ftd.git refs/heads/main "$old_server"
+server=$(git rev-parse FETCH_HEAD)
+old_lock=$(git show "$old_server:upstream.lock" | grep -E '^(CORE|SCRIPT)=')
+lock=$(git show "$server:upstream.lock" | grep -E '^(CORE|SCRIPT)=')
+scripts=$(sed -n 's/^SCRIPT=//p' <<< "$lock")
+[[ $scripts =~ ^[0-9a-f]{40}$ ]]
+grep -Eq '^CORE=[0-9a-f]{40}$' <<< "$lock"
+git update-index --cacheinfo "160000,$scripts,script"
+changes=$(git diff --name-only "$old_server" "$server" -- \
+    patches/core.patch patches/client-replay.patch expansions/script/special.lua)
+if [[ $old_lock != "$lock" || -n $changes ]]; then
+    printf '%s\n' "$server" > .ftd-server
+    git add .ftd-server
+fi
