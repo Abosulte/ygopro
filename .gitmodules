@@ -1,7 +1,7 @@
 [submodule "ocgcore"]
 	path = ocgcore
 	url = https://github.com/Abosulte/ygopro-core.git
-	branch = ftd
+	branch = test/yrp2-408
 [submodule "script"]
 	path = script
 	url = https://github.com/mycard/ygopro-scripts

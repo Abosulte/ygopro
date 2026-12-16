@@ -1,24 +1,20 @@
-name: Build Windows FTD YGOPro
+name: Test YRP2 408 - classic
 on:
-  pull_request:
-    branches: [ftd]
-    types: [closed]
-    paths-ignore: ['.ftd-upstream', '**/*.md']
+  push:
+    branches: [test/yrp2-408]
   workflow_dispatch:
 
 permissions:
   contents: read
 concurrency:
-  group: ftd-build-${{ github.event.pull_request.merge_commit_sha || github.sha }}
-  cancel-in-progress: false
+  group: test-yrp2-408-${{ github.ref }}
+  cancel-in-progress: true
 env:
-  REVISION: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+  REVISION: ${{ github.sha }}
 
 jobs:
   prepare:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ftd') ||
-      (github.event.pull_request.merged == true && github.event.pull_request.merged_by.type == 'User')
+    if: github.ref == 'refs/heads/test/yrp2-408'
     runs-on: ubuntu-latest
 
     steps:
@@ -62,20 +58,15 @@ jobs:
         source = Path(sys.argv[1])
         checkout(source, "CORE", read_lock(LOCK)["CORE"])
         git(source, "apply", str(ROOT / "patches/core.patch"))
+        (source / "rules408.h").write_bytes((ROOT / "native/rules408.h").read_bytes())
         def source_files(directory):
             return {p.name: p.read_bytes() for p in Path(directory).iterdir()
                     if p.suffix in (".cpp", ".h")}
         if source_files(source) != source_files(sys.argv[2]):
             raise SystemExit("FTD client core differs from the server. Sync Abosulte/ygopro-core first.")
         PY
-        cp ftd-server/patches/client-replay.patch client-replay.patch
-
-    - name: Upload matching Extra Monster Zone script
-      uses: actions/upload-artifact@v6
-      with:
-        name: ftd-replay-rule
-        path: ftd-server/expansions/script/special.lua
-        if-no-files-found: error
+        g++ -std=c++14 -Iocgcore ftd-server/native/check-rules408.cpp -o check-rules408
+        ./check-rules408
 
     - name: Fetch Irrlicht
       uses: actions/checkout@v6
@@ -121,12 +112,9 @@ jobs:
           !irrlicht/source/Irrlicht/libpng/
           !irrlicht/source/Irrlicht/zlib/
           ocgcore/
-          client-replay.patch
 
   prepare-static-dependencies:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ftd') ||
-      (github.event.pull_request.merged == true && github.event.pull_request.merged_by.type == 'User')
+    if: github.ref == 'refs/heads/test/yrp2-408'
     runs-on: ubuntu-latest
 
     steps:
@@ -343,13 +331,6 @@ jobs:
         name: dependencies-sources
         path: .
 
-    - name: Apply the server-matched replay changes
-      shell: bash
-      run: |
-        if [[ -f client-replay.patch ]]; then
-          git apply --ignore-space-change client-replay.patch
-        fi
-
     - name: Download static dependencies sources
       uses: actions/download-artifact@v7
       with:
@@ -475,44 +456,3 @@ jobs:
           bin/release/x86/YGOPro.exe
           bin/release/x64/YGOPro.exe
           bin/release/arm64/YGOPro.exe
-
-  release:
-    needs: build-windows
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: write
-    steps:
-      - name: Publish verified artifact ZIPs from this run
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          tag="ftd-${REVISION:0:12}"
-          if [[ $(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null) == false ]]; then
-            echo "Release $tag already published."
-            exit 0
-          fi
-
-          gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.name != "dependencies-sources" and .name != "dependencies-sources-static-link") | [.id, .name, .digest] | @tsv' > artifacts.tsv
-          mkdir assets
-          while IFS=$'\t' read -r id name digest; do
-            [[ $name =~ ^[a-zA-Z0-9._-]+$ && $digest =~ ^sha256:[a-f0-9]{64}$ ]]
-            file="assets/$name.zip"
-            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$file"
-            echo "${digest#sha256:}  $file" | sha256sum --check
-            unzip -tq "$file"
-          done < artifacts.tsv
-          [[ -s assets/ftd-replay-rule.zip ]]
-          clients=(assets/YGOPro-windows-*.zip)
-          [[ ${#clients[@]} -eq 6 ]]
-          notes="源码 $REVISION · [构建记录]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" assets/*.zip --clobber
-            gh release edit "$tag" --draft=false --target "$REVISION" --notes "$notes"
-          else
-            gh release create "$tag" assets/*.zip --target "$REVISION" --title "FTD ${REVISION:0:12}" --notes "$notes"
-          fi

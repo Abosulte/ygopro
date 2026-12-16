@@ -19,7 +19,7 @@ fi
 # The client builds the core sources with its premake5.lua. A release or CI
 # change in the core repository alone must not move the submodule.
 old_core=$(git rev-parse HEAD:ocgcore)
-git fetch --no-tags --depth=1 https://github.com/Abosulte/ygopro-core.git refs/heads/ftd "$old_core"
+git fetch --no-tags --depth=1 https://github.com/Abosulte/ygopro-core.git refs/heads/test/yrp2-408 "$old_core"
 core=$(git rev-parse FETCH_HEAD)
 core_changes=$(git diff --name-only "$old_core" "$core" -- '*.cpp' '*.h' premake5.lua)
 if [[ -n $core_changes ]]; then
@@ -29,7 +29,7 @@ fi
 # Pin a new server commit only for client inputs, ignoring unrelated deploys.
 old_server=$(cat .ftd-server)
 [[ $old_server =~ ^[0-9a-f]{40}$ ]]
-git fetch --no-tags --depth=1 https://github.com/Abosulte/ygopro-ftd.git refs/heads/main "$old_server"
+git fetch --no-tags --depth=1 https://github.com/Abosulte/ygopro-ftd.git refs/heads/develop "$old_server"
 server=$(git rev-parse FETCH_HEAD)
 old_lock=$(git show "$old_server:upstream.lock" | grep -E '^(CORE|SCRIPT)=')
 lock=$(git show "$server:upstream.lock" | grep -E '^(CORE|SCRIPT)=')
@@ -38,7 +38,7 @@ scripts=$(sed -n 's/^SCRIPT=//p' <<< "$lock")
 grep -Eq '^CORE=[0-9a-f]{40}$' <<< "$lock"
 git update-index --cacheinfo "160000,$scripts,script"
 changes=$(git diff --name-only "$old_server" "$server" -- \
-    patches/core.patch patches/client-replay.patch expansions/script/special.lua)
+    patches/core.patch native/rules408.h native/check-rules408.cpp rules408.lock)
 if [[ $old_lock != "$lock" || -n $changes ]]; then
     printf '%s\n' "$server" > .ftd-server
     git add .ftd-server
