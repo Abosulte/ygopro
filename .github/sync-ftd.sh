@@ -7,8 +7,8 @@ if [[ $before != "$after" ]]; then
     git merge-base --is-ancestor "$before" "$after"
     # Keep the fork's automation and submodule pins.
     git diff --binary --full-index --no-renames "$before" "$after" -- . ':!.github' ':!.gitmodules' ':!ocgcore' ':!script' > "$RUNNER_TEMP/upstream.patch"
-    # Record the real parent, then stage only the allowed upstream changes.
-    git merge --no-ff --no-commit -s ours "$after"
+    # Keep file changes in the next commit: create-pull-request cannot parse combined merge diffs.
+    git merge --no-ff -s ours -m "记录 FTD 上游历史 $after" "$after"
     if [[ -s "$RUNNER_TEMP/upstream.patch" ]]; then
         git apply --index --3way "$RUNNER_TEMP/upstream.patch"
     fi
